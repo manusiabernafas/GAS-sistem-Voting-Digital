@@ -1,0 +1,401 @@
+/**
+ * SISTEM VOTING DIGITAL - GOOGLE APPS SCRIPT BACKEND
+ * Versi ini dirancang untuk bekerja dengan google.script.run
+ * dan menyajikan HTML secara langsung dari skrip.
+ */
+
+// ================================
+// KONFIGURASI (Tidak ada perubahan)
+// ================================
+const SPREADSHEET_ID = '1DwtBAOsTqZaCu4Wu-3PZp6cpO5AUaHQK8exeTAj8L9E';
+const DRIVE_FOLDER_ID = '1mUNl-_AgJgmc0WsVaxD1y8gko5REsX3Y';
+const SHEET_NAMES = {
+  USERS: 'Users',
+  KANDIDAT: 'Kandidat',
+  VOTING: 'Voting'
+};
+
+// ================================
+// FUNGSI UTAMA WEB APP
+// ================================
+
+/**
+ * [PENTING] Fungsi ini sekarang menjadi satu-satunya pintu masuk
+ * untuk menampilkan halaman web Anda.
+ */
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile("index")
+    .setTitle("VOTTING")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1.0")
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .setFaviconUrl('https://cdn-icons-png.freepik.com/512/9809/9809609.png');
+}
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+// Fungsi doPost dan createResponse telah dihapus karena tidak lagi diperlukan.
+
+// ================================
+// FUNGSI DATABASE (Tidak ada perubahan)
+// ================================
+
+function getSpreadsheet() {
+  try {
+    return SpreadsheetApp.openById(SPREADSHEET_ID);
+  } catch (error) {
+    throw new Error('Tidak dapat mengakses spreadsheet. Pastikan SPREADSHEET_ID sudah benar.');
+  }
+}
+
+function getSheet(sheetName) {
+  const spreadsheet = getSpreadsheet();
+  let sheet = spreadsheet.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(sheetName);
+    if (sheetName === SHEET_NAMES.USERS) {
+      sheet.getRange(1, 1, 1, 3).setValues([['email', 'password', 'role']]);
+    } else if (sheetName === SHEET_NAMES.KANDIDAT) {
+      sheet.getRange(1, 1, 1, 4).setValues([['id', 'nama', 'deskripsi', 'foto']]);
+    } else if (sheetName === SHEET_NAMES.VOTING) {
+      sheet.getRange(1, 1, 1, 3).setValues([['email', 'candidateId', 'timestamp']]);
+    }
+  }
+  return sheet;
+}
+
+// ================================
+// FUNGSI-FUNGSI YANG DIPANGGIL DARI FRONTEND
+// (Perubahan: Sekarang mengembalikan objek JavaScript langsung)
+// ================================
+
+/**
+ * Menangani proses login.
+ */
+function handleLogin(email, password) {
+  try {
+    const usersSheet = getSheet(SHEET_NAMES.USERS);
+    const data = usersSheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0] === email && row[1] === password) {
+        // [BERUBAH] Mengembalikan objek langsung
+        return {
+          success: true,
+          user: { email: row[0], role: row[2] }
+        };
+      }
+    }
+    // [BERUBAH] Mengembalikan objek error
+    return { success: false, message: 'Email atau password salah!' };
+  } catch (error) {
+    return { success: false, message: 'Error saat login: ' + error.toString() };
+  }
+}
+
+/**
+ * Mendapatkan semua kandidat.
+ */
+function getCandidates() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    const data = sheet.getDataRange().getValues();
+    const candidates = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0]) {
+        candidates.push({ id: row[0], nama: row[1], deskripsi: row[2], foto: row[3] || 'https://via.placeholder.com/400x300' });
+      }
+    }
+    // [BERUBAH] Mengembalikan objek langsung
+    return { success: true, data: candidates };
+  } catch (error) {
+    return { success: false, message: 'Error mendapatkan kandidat: ' + error.toString() };
+  }
+}
+
+/**
+ * Menambah kandidat baru.
+ */
+function addCandidate(nama, deskripsi, fileData) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    let fotoDataUrl = 'https://via.placeholder.com/400x300'; // Default placeholder
+
+    // Jika ada file yang diunggah, ubah menjadi format Data URL
+    if (fileData && fileData.base64Data) {
+      // Formatnya adalah: data:[tipe_file];base64,[data_base64]
+      fotoDataUrl = `data:${fileData.mimeType};base64,${fileData.base64Data}`;
+    }
+
+    // --- Bagian kode Google Drive telah dihapus seluruhnya ---
+
+    const data = sheet.getDataRange().getValues();
+    let maxId = 0;
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] > maxId) {
+        maxId = data[i][0];
+      }
+    }
+    const newId = maxId + 1;
+    
+    // Simpan ID, nama, deskripsi, dan Data URL gambar ke sheet
+    sheet.appendRow([newId, nama, deskripsi, fotoDataUrl]);
+
+    // [BERUBAH] Mengembalikan objek langsung
+    return { success: true, message: 'Kandidat berhasil ditambahkan!' };
+  } catch (error) {
+    return { success: false, message: 'Error menambah kandidat: ' + error.toString() };
+  }
+}
+/**
+ * Mendapatkan semua data voting.
+ */
+function getVotes() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    const votes = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0]) {
+        // [TAMBAHKAN LOGIKA INI] Pastikan timestamp adalah objek Date, lalu ubah ke ISO string
+        let timestampValue = row[2];
+        if (timestampValue && timestampValue instanceof Date) {
+          timestampValue = timestampValue.toISOString();
+        }
+        
+        votes.push({ email: row[0], candidateId: row[1], timestamp: timestampValue });
+      }
+    }
+    return { success: true, data: votes };
+  } catch (error) {
+    return { success: false, message: 'Error mendapatkan votes: ' + error.toString() };
+  }
+}
+
+/**
+ * Menyimpan data vote baru.
+ */
+function submitVote(email, candidateId) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === email) {
+        return { success: false, message: 'Anda sudah memilih sebelumnya!' };
+      }
+    }
+    // [UBAH BARIS INI] Ubah format tanggal menjadi ISO string standar
+    // [PERBAIKAN] Ubah format tanggal agar sesuai dengan YYYY-MM-DD HH:mm:ss
+    const timezone = getSpreadsheet().getSpreadsheetTimeZone();
+    const timestamp = Utilities.formatDate(new Date(), timezone, 'yyyy-MM-dd HH:mm:ss');
+    sheet.appendRow([email, candidateId, timestamp]);
+    return { success: true, message: 'Vote berhasil disimpan!' };
+  } catch (error) {
+    return { success: false, message: 'Error submit vote: ' + error.toString() };
+  }
+}
+
+/**
+ * Menghapus seorang kandidat.
+ */
+function deleteCandidate(candidateId) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] == candidateId) {
+        sheet.deleteRow(i + 1);
+        deleteVotesForCandidate(candidateId);
+        return { success: true, message: 'Kandidat berhasil dihapus!' };
+      }
+    }
+    return { success: false, message: 'Kandidat tidak ditemukan!' };
+  } catch (error) {
+    return { success: false, message: 'Error menghapus kandidat: ' + error.toString() };
+  }
+}
+
+/**
+ * Menghapus semua data voting.
+ */
+function resetAllVotes() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    sheet.clear();
+    sheet.getRange(1, 1, 1, 3).setValues([['email', 'candidateId', 'timestamp']]);
+    return { success: true, message: 'Semua votes berhasil direset!' };
+  } catch (error) {
+    return { success: false, message: 'Error reset votes: ' + error.toString() };
+  }
+}
+
+/**
+ * Helper function untuk menghapus vote terkait kandidat.
+ */
+function deleteVotesForCandidate(candidateId) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    for (let i = data.length - 1; i >= 1; i--) {
+      if (data[i][1] == candidateId) {
+        sheet.deleteRow(i + 1);
+      }
+    }
+  } catch (error) {
+    Logger.log('Error deleting votes for candidate: ' + error.toString());
+  }
+}
+
+// ================================
+// FUNGSI UPDATE KANDIDAT
+// ================================
+
+/**
+ * Memperbarui data seorang kandidat.
+ */
+function updateCandidate(candidateData) {
+  try {
+    // Pastikan data yang diterima memiliki ID
+    if (!candidateData || !candidateData.id) {
+      return { success: false, message: 'ID Kandidat tidak valid.' };
+    }
+
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    const data = sheet.getDataRange().getValues();
+
+    // Cari baris yang sesuai dengan ID kandidat
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] == candidateData.id) {
+        // Update data di baris yang ditemukan (kolom nama dan deskripsi)
+        sheet.getRange(i + 1, 2, 1, 2).setValues([[
+          candidateData.nama, 
+          candidateData.deskripsi
+        ]]);
+        
+        // Cek jika ada data foto baru untuk diupdate
+        if (candidateData.foto) {
+            sheet.getRange(i + 1, 4).setValue(candidateData.foto);
+        }
+
+        return { success: true, message: 'Kandidat berhasil diperbarui!' };
+      }
+    }
+
+    return { success: false, message: 'Kandidat dengan ID tersebut tidak ditemukan.' };
+  } catch (error) {
+    return { success: false, message: 'Error memperbarui kandidat: ' + error.toString() };
+  }
+}
+
+/**
+ * Mendapatkan semua data pengguna/pemilih.
+ */
+function getUsers() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    const users = [];
+    // Loop mulai dari 1 untuk melewati baris header
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0]) { // Pastikan baris tidak kosong
+        users.push({ email: row[0], role: row[2] });
+      }
+    }
+    return { success: true, data: users };
+  } catch (error) {
+    return { success: false, message: 'Error mendapatkan data users: ' + error.toString() };
+  }
+}
+
+// FUNGSI BARU: KELOLA PENGGUNA
+// ================================
+
+/**
+ * Menambah pengguna baru.
+ */
+function addUser(email, password, role) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    // Cek duplikasi email
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0].toLowerCase() === email.toLowerCase()) {
+        return { success: false, message: 'Email sudah terdaftar. Gunakan email lain.' };
+      }
+    }
+    // Tambah pengguna baru
+    sheet.appendRow([email, password, role]);
+    return { success: true, message: 'Pengguna baru berhasil ditambahkan!' };
+  } catch (error) {
+    return { success: false, message: 'Gagal menambah pengguna: ' + error.toString() };
+  }
+}
+
+/**
+ * Memperbarui data pengguna (role dan password).
+ */
+function updateUser(email, newRole, newPassword) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === email) {
+        let updated = false;
+        // Update password jika diisi
+        if (newPassword) {
+          sheet.getRange(i + 1, 2).setValue(newPassword);
+          updated = true;
+        }
+        // Update role
+        sheet.getRange(i + 1, 3).setValue(newRole);
+        return { success: true, message: 'Data pengguna berhasil diperbarui!' };
+      }
+    }
+    return { success: false, message: 'Pengguna dengan email tersebut tidak ditemukan.' };
+  } catch (error) {
+    return { success: false, message: 'Gagal memperbarui pengguna: ' + error.toString() };
+  }
+}
+
+/**
+ * Menghapus pengguna.
+ */
+function deleteUser(email) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === email) {
+        sheet.deleteRow(i + 1);
+        // Hapus juga vote yang terkait dengan email ini
+        deleteVotesForUser(email);
+        return { success: true, message: 'Pengguna berhasil dihapus!' };
+      }
+    }
+    return { success: false, message: 'Pengguna tidak ditemukan!' };
+  } catch (error) {
+    return { success: false, message: 'Gagal menghapus pengguna: ' + error.toString() };
+  }
+}
+
+/**
+ * Helper function untuk menghapus vote terkait pengguna.
+ */
+function deleteVotesForUser(email) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    // Loop dari belakang agar tidak mengganggu urutan baris saat dihapus
+    for (let i = data.length - 1; i >= 1; i--) {
+      if (data[i][0] === email) {
+        sheet.deleteRow(i + 1);
+      }
+    }
+  } catch (error) {
+    // Catat error tapi jangan hentikan proses utama
+    Logger.log('Gagal menghapus suara milik pengguna: ' + error.toString());
+  }
+}
